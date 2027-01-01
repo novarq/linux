@@ -412,6 +412,7 @@ static void sparx5_switchdev_bridge_fdb_event_work(struct work_struct *work)
 	struct sparx5_port *port;
 	struct sparx5 *sparx5;
 	bool host_addr;
+	u32 cfg2;
 	u16 vid;
 
 	rtnl_lock();
@@ -436,6 +437,14 @@ static void sparx5_switchdev_bridge_fdb_event_work(struct work_struct *work)
 
 	switch (switchdev_work->event) {
 	case SWITCHDEV_FDB_ADD_TO_DEVICE:
+		/* The bridge can learn a MAC before the next hardware scan.
+		 * Keep such entries dynamic, but always program a user entry
+		 * on a switch port, even if hardware already learned it.
+		 */
+		if ((host_addr || !fdb_info->added_by_user) &&
+		    sparx5_mact_find(sparx5, fdb_info->addr, vid, &cfg2) != -ENOENT)
+			break;
+
 		if (host_addr)
 			sparx5_add_mact_entry(sparx5, dev,
 					      sparx5_get_pgid(sparx5, PGID_CPU),
