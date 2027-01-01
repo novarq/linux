@@ -1062,9 +1062,7 @@ static bool sparx5_rr_dev_real_is_vlan_aware(struct sparx5 *sparx5,
 	    !br_vlan_enabled(vlan_rdev))
 		return false;
 
-	/* The chip takes both 0x8100 and 0x88A8 into the leg vid, so
-	 * only an 802.1Q bridge with a matching upper agrees with it.
-	 */
+	/* Only offload legs on an 802.1Q bridge with a matching upper. */
 	if (br_vlan_get_proto(vlan_rdev, &br_proto))
 		return false;
 

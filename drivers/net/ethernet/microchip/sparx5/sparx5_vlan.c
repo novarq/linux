@@ -7,6 +7,10 @@
 #include "sparx5_main_regs.h"
 #include "sparx5_main.h"
 
+#define SPX5_TPID_OUTER_MASK	GENMASK(4, 0)
+#define SPX5_TPID_OUTER_CTAG	BIT(0)
+#define SPX5_TPID_OUTER_STAG	BIT(1)
+
 static int sparx5_vlant_set_mask(struct sparx5 *sparx5, u16 vid)
 {
 	u32 mask[3];
@@ -216,6 +220,7 @@ void sparx5_update_learning(struct sparx5 *sparx5)
 void sparx5_vlan_port_apply(struct sparx5 *sparx5,
 			    struct sparx5_port *port)
 {
+	bool stag = port->vlan_aware && port->vlan_proto == ETH_P_8021AD;
 	u32 mask = BIT(port->portno % 32);
 	u32 val;
 
@@ -228,20 +233,33 @@ void sparx5_vlan_port_apply(struct sparx5 *sparx5,
 	else
 		spx5_rmw(val, mask, sparx5, ANA_L3_VLAN_FILTER_CTRL2);
 
+	/* A non-matching outer TPID is payload, even with a VLAN tag
+	 * underneath it. Leave the inner TPID masks untouched.
+	 */
+	val = 0;
+	if (port->vlan_aware)
+		val = SPX5_TPID_OUTER_MASK &
+		      ~(stag ? SPX5_TPID_OUTER_STAG : SPX5_TPID_OUTER_CTAG);
+	spx5_rmw(ANA_CL_VLAN_TPID_CTRL_BASIC_TPID_AWARE_DIS_SET(val),
+		 ANA_CL_VLAN_TPID_CTRL_BASIC_TPID_AWARE_DIS_SET(SPX5_TPID_OUTER_MASK),
+		 sparx5, ANA_CL_VLAN_TPID_CTRL(port->portno));
+
 	/* Configure PVID, vlan aware */
 	val = ANA_CL_VLAN_CTRL_VLAN_AWARE_ENA_SET(port->vlan_aware) |
 		ANA_CL_VLAN_CTRL_VLAN_POP_CNT_SET(port->vlan_aware) |
+		ANA_CL_VLAN_CTRL_PORT_TAG_TYPE_SET(stag) |
 		ANA_CL_VLAN_CTRL_PORT_VID_SET(port->pvid);
 	spx5_wr(val, sparx5, ANA_CL_VLAN_CTRL(port->portno));
 
 	val = 0;
-	if (port->vlan_aware && !port->pvid)
-		/* If port is vlan-aware and tagged, drop untagged and
-		 * priority tagged frames.
-		 */
+	if (port->vlan_aware && !port->pvid) {
+		/* The admission filter sees tags before TPID classification. */
 		val = ANA_CL_VLAN_FILTER_CTRL_TAG_REQUIRED_ENA_SET(1) |
 			ANA_CL_VLAN_FILTER_CTRL_PRIO_CTAG_DIS_SET(1) |
 			ANA_CL_VLAN_FILTER_CTRL_PRIO_STAG_DIS_SET(1);
+		val |= stag ? ANA_CL_VLAN_FILTER_CTRL_CTAG_DIS :
+			      ANA_CL_VLAN_FILTER_CTRL_STAG_DIS;
+	}
 	spx5_wr(val, sparx5,
 		ANA_CL_VLAN_FILTER_CTRL(port->portno, 0));
 

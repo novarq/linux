@@ -187,16 +187,23 @@ static int sparx5_port_attr_set(struct net_device *dev, const void *ctx,
 		 */
 		if (port->pvid == 0)
 			port->pvid = 1;
+		br_vlan_get_proto(attr->orig_dev, &port->vlan_proto);
 		port->vlan_aware = attr->u.vlan_filtering;
 		sparx5_vlan_port_apply(port->sparx5, port);
 		break;
 	case SWITCHDEV_ATTR_ID_BRIDGE_VLAN_PROTOCOL:
-		/* A leg is classified by vid alone, whatever the protocol. */
+		if (!test_bit(port->portno, port->sparx5->bridge_mask) ||
+		    attr->orig_dev != port->sparx5->hw_bridge_dev)
+			return -EOPNOTSUPP;
+
+		/* L3 offload requires an 802.1Q bridge. */
 		if (attr->u.vlan_protocol != ETH_P_8021Q)
 			sparx5_rr_bridge_legs_flush(port->sparx5,
 						    attr->orig_dev);
+		port->vlan_proto = attr->u.vlan_protocol;
+		sparx5_vlan_port_apply(port->sparx5, port);
 		sparx5_rr_legs_reconcile_schedule(port->sparx5);
-		return -EOPNOTSUPP;
+		break;
 	case SWITCHDEV_ATTR_ID_PORT_MROUTER:
 		/* Ignore it from a bridge port other than the port itself. */
 		if (attr->orig_dev != dev)

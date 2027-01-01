@@ -1564,6 +1564,15 @@ extern const struct sparx5_regs *regs;
 #define ANA_CL_ETAG_FILTER_CTRL_ETAG_DIS_GET(x)\
 	FIELD_GET(ANA_CL_ETAG_FILTER_CTRL_ETAG_DIS, x)
 
+/* ANA_CL:PORT:VLAN_TPID_CTRL */
+#define ANA_CL_VLAN_TPID_CTRL(g)                                               \
+	__REG(TARGET_ANA_CL, 0, 1, regs->gaddr[GA_ANA_CL_PORT], g,             \
+	      regs->gcnt[GC_ANA_CL_PORT], 512, 28, 0, 1, 4)
+
+#define ANA_CL_VLAN_TPID_CTRL_BASIC_TPID_AWARE_DIS GENMASK(18, 4)
+#define ANA_CL_VLAN_TPID_CTRL_BASIC_TPID_AWARE_DIS_SET(x)\
+	FIELD_PREP(ANA_CL_VLAN_TPID_CTRL_BASIC_TPID_AWARE_DIS, x)
+
 /* ANA_CL:PORT:VLAN_CTRL */
 #define ANA_CL_VLAN_CTRL(g)                                                    \
 	__REG(TARGET_ANA_CL, 0, 1, regs->gaddr[GA_ANA_CL_PORT], g,             \

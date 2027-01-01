@@ -259,6 +259,7 @@ struct sparx5_port {
 	u16 pvid;
 	/* Egress default VLAN (vid) */
 	u16 vid;
+	u16 vlan_proto;
 	bool signd_internal;
 	bool signd_active_high;
 	bool signd_enable;
