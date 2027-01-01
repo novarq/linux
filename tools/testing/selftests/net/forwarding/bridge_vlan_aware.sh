@@ -215,6 +215,16 @@ other_tpid()
 	tc filter del dev $h2 ingress pref 1
 }
 
+replace_default_pvid()
+{
+	local pvid=$1
+
+	# The bridge adds the new default VLAN before deleting the old one.
+	# Avoid two untagged VLANs on switches that only support one.
+	ip link set br0 type bridge vlan_default_pvid 0 || return 1
+	ip link set br0 type bridge vlan_default_pvid "$pvid"
+}
+
 8021p()
 {
 	RET=0
@@ -228,8 +238,14 @@ other_tpid()
 
 	# Test that packets tagged with VID 0 are still accepted after changing
 	# the default_pvid.
-	ip link set br0 type bridge vlan_default_pvid 10
-	8021p_do 0
+	if replace_default_pvid 10; then
+		8021p_do 0
+	else
+		check_err 1 "Failed to change the default PVID to 10"
+	fi
+
+	replace_default_pvid 1
+	check_err $? "Failed to restore the default PVID to 1"
 
 	log_test "Reception of 802.1p-tagged traffic"
 
