@@ -3,7 +3,7 @@
 
 ALL_TESTS="ping_ipv4 ping_ipv6 learning flooding vlan_deletion extern_learn other_tpid 8021p drop_untagged"
 NUM_NETIFS=4
-CHECK_TC="yes"
+source tc_common.sh
 source lib.sh
 
 h1_create()
@@ -142,6 +142,15 @@ extern_learn()
 	bridge fdb del de:ad:be:ef:13:37 dev $swp1 master vlan 1 &> /dev/null
 }
 
+other_tpid_fdb_check()
+{
+	local mac=$1; shift
+
+	# Include self entries for drivers that do not notify the bridge.
+	bridge -j fdb show dev "$swp1" |
+		jq -e --arg mac "$mac" 'any(.[]; .mac == $mac and .vlan == 1)' > /dev/null
+}
+
 other_tpid()
 {
 	local mac=de:ad:be:ef:13:37
@@ -159,21 +168,14 @@ other_tpid()
 	ethtool -K $h2 rx-vlan-filter off rx-vlan-stag-filter off
 
 	$MZ -q $h1 -c 1 -b $mac -a own "88:a8 00:03 81:00 00:05 08:00 aa-aa-aa-aa-aa-aa-aa-aa-aa"
-	sleep 1
 
-	# Match on 'self' addresses as well, for those drivers which
-	# do not push their learned addresses to the bridge software
-	# database
-	bridge -j fdb show $swp1 | \
-		jq -e ".[] | select(.mac == \"$(mac_get $h1)\") | select(.vlan == 1)" &> /dev/null
+	busywait "$BUSYWAIT_TIMEOUT" other_tpid_fdb_check "$(mac_get "$h1")"
 	check_err $? "FDB entry was not learned when it should"
 
 	log_test "FDB entry in PVID for VLAN-tagged with other TPID"
 
 	RET=0
-	tc -j -s filter show dev $h2 ingress \
-		| jq -e ".[] | select(.options.handle == 101) \
-		| select(.options.actions[0].stats.packets == 1)" &> /dev/null
+	tc_check_packets "dev $h2 ingress" 101 1
 	check_err $? "Packet was not forwarded when it should"
 	log_test "Reception of VLAN with other TPID as untagged"
 
