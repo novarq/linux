@@ -182,14 +182,9 @@ static int sparx5_port_attr_set(struct net_device *dev, const void *ctx,
 			sparx5_rr_bridge_legs_flush(port->sparx5,
 						    attr->orig_dev);
 		sparx5_rr_legs_reconcile_schedule(port->sparx5);
-		/* Used PVID 1 when default_pvid is 0, to avoid
-		 * collision with non-bridged ports.
-		 */
-		if (port->pvid == 0)
-			port->pvid = 1;
 		br_vlan_get_proto(attr->orig_dev, &port->vlan_proto);
 		port->vlan_aware = attr->u.vlan_filtering;
-		sparx5_vlan_port_apply(port->sparx5, port);
+		sparx5_vlan_bridge_apply(port);
 		break;
 	case SWITCHDEV_ATTR_ID_BRIDGE_VLAN_PROTOCOL:
 		if (!test_bit(port->portno, port->sparx5->bridge_mask) ||
@@ -351,7 +346,7 @@ static int sparx5_port_changeupper(struct net_device *dev,
 		else
 			sparx5_port_bridge_leave(port, info->upper_dev);
 
-		sparx5_vlan_port_apply(port->sparx5, port);
+		sparx5_vlan_bridge_apply(port);
 
 		/* Bridge membership can change without IFF_PROMISC changing. */
 		dev_set_rx_mode(dev);
@@ -364,7 +359,7 @@ static int sparx5_port_add_addr(struct net_device *dev, bool up)
 {
 	struct sparx5_port *port = netdev_priv(dev);
 	struct sparx5 *sparx5 = port->sparx5;
-	u16 vid = port->pvid;
+	u16 vid = sparx5_port_pvid(port);
 
 	if (up)
 		sparx5_mact_learn(sparx5, sparx5_get_pgid(sparx5, PGID_CPU),
@@ -434,11 +429,9 @@ static void sparx5_switchdev_bridge_fdb_event_work(struct work_struct *work)
 
 	fdb_info = &switchdev_work->fdb_info;
 
-	/* Used PVID 1 when default_pvid is 0, to avoid
-	 * collision with non-bridged ports.
-	 */
+	/* VID 0 is reserved for standalone ports. */
 	if (fdb_info->vid == 0)
-		vid = 1;
+		vid = SPX5_UNAWARE_VID;
 	else
 		vid = fdb_info->vid;
 
@@ -654,7 +647,7 @@ static int sparx5_handle_port_mdb_add(struct net_device *dev,
 	 * Fall back to bridge vid 1.
 	 */
 	if (!br_vlan_enabled(spx5->hw_bridge_dev))
-		vid = 1;
+		vid = SPX5_UNAWARE_VID;
 	else
 		vid = v->vid;
 
@@ -710,7 +703,7 @@ static int sparx5_handle_port_mdb_del(struct net_device *dev,
 	is_host = netif_is_bridge_master(v->obj.orig_dev);
 
 	if (!br_vlan_enabled(spx5->hw_bridge_dev))
-		vid = 1;
+		vid = SPX5_UNAWARE_VID;
 	else
 		vid = v->vid;
 

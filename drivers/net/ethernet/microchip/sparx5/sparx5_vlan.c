@@ -4,6 +4,8 @@
  * Copyright (c) 2021 Microchip Technology Inc. and its subsidiaries.
  */
 
+#include <linux/if_bridge.h>
+
 #include "sparx5_main_regs.h"
 #include "sparx5_main.h"
 
@@ -13,10 +15,18 @@
 
 static int sparx5_vlant_set_mask(struct sparx5 *sparx5, u16 vid)
 {
+	const unsigned long *members = sparx5->vlan_mask[vid];
 	u32 mask[3];
 
+	/* VLAN-unaware forwarding uses all bridge ports, even if the
+	 * bridge has no VLAN 1. Keep the configured membership for later.
+	 */
+	if (vid == SPX5_UNAWARE_VID && sparx5->hw_bridge_dev &&
+	    !br_vlan_enabled(sparx5->hw_bridge_dev))
+		members = sparx5->bridge_mask;
+
 	/* Divide up mask in 32 bit words */
-	bitmap_to_arr32(mask, sparx5->vlan_mask[vid], SPX5_PORTS);
+	bitmap_to_arr32(mask, members, SPX5_PORTS);
 
 	/* Output mask to respective registers */
 	spx5_wr(mask[0], sparx5, ANA_L3_VLAN_MASK_CFG(vid));
@@ -248,7 +258,7 @@ void sparx5_vlan_port_apply(struct sparx5 *sparx5,
 	val = ANA_CL_VLAN_CTRL_VLAN_AWARE_ENA_SET(port->vlan_aware) |
 		ANA_CL_VLAN_CTRL_VLAN_POP_CNT_SET(port->vlan_aware) |
 		ANA_CL_VLAN_CTRL_PORT_TAG_TYPE_SET(stag) |
-		ANA_CL_VLAN_CTRL_PORT_VID_SET(port->pvid);
+		ANA_CL_VLAN_CTRL_PORT_VID_SET(sparx5_port_pvid(port));
 	spx5_wr(val, sparx5, ANA_CL_VLAN_CTRL(port->portno));
 
 	val = 0;
@@ -279,4 +289,11 @@ void sparx5_vlan_port_apply(struct sparx5 *sparx5,
 		 REW_PORT_VLAN_CFG_PORT_VID,
 		 sparx5,
 		 REW_PORT_VLAN_CFG(port->portno));
+}
+
+void sparx5_vlan_bridge_apply(struct sparx5_port *port)
+{
+	/* Both bridge membership and VLAN filtering affect the VID 1 mask. */
+	sparx5_vlant_set_mask(port->sparx5, SPX5_UNAWARE_VID);
+	sparx5_vlan_port_apply(port->sparx5, port);
 }

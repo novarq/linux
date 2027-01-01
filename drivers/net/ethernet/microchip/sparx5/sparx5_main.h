@@ -105,6 +105,7 @@ enum sparx5_feature {
 
 #define IFH_LEN                9 /* 36 bytes */
 #define NULL_VID               0
+#define SPX5_UNAWARE_VID       1
 #define SPX5_MACT_PULL_DELAY   (2 * HZ)
 #define SPX5_STATS_CHECK_DELAY (1 * HZ)
 #define SPX5_PRIOS             8     /* Number of priority queues */
@@ -255,7 +256,7 @@ struct sparx5_port {
 	struct phylink_pcs phylink_pcs;
 	struct flow_stats mirror_stats;
 	u16 portno;
-	/* Ingress default VLAN (pvid) */
+	/* Configured bridge PVID, independent of VLAN filtering */
 	u16 pvid;
 	/* Egress default VLAN (vid) */
 	u16 vid;
@@ -568,6 +569,14 @@ int sparx5_mact_init(struct sparx5 *sparx5);
 void sparx5_mact_deinit(struct sparx5 *sparx5);
 
 /* sparx5_vlan.c */
+static inline u16 sparx5_port_pvid(const struct sparx5_port *port)
+{
+	if (!port->vlan_aware && test_bit(port->portno, port->sparx5->bridge_mask))
+		return SPX5_UNAWARE_VID;
+
+	return port->pvid;
+}
+
 void sparx5_pgid_update_mask(struct sparx5_port *port, int pgid, bool enable);
 void sparx5_pgid_clear(struct sparx5 *spx5, int pgid);
 void sparx5_pgid_read_mask(struct sparx5 *sparx5, int pgid, u32 portmask[3]);
@@ -579,6 +588,7 @@ int sparx5_vlan_vid_add(struct sparx5_port *port, u16 vid, bool pvid,
 			bool untagged);
 int sparx5_vlan_vid_del(struct sparx5_port *port, u16 vid);
 void sparx5_vlan_port_apply(struct sparx5 *sparx5, struct sparx5_port *port);
+void sparx5_vlan_bridge_apply(struct sparx5_port *port);
 
 /* sparx5_router.c */
 void sparx5_rr_port_fwd_update(struct sparx5 *sparx5);

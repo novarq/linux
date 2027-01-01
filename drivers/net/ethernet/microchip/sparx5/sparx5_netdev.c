@@ -205,16 +205,17 @@ static int sparx5_set_mac_address(struct net_device *dev, void *p)
 	struct sparx5_port *port = netdev_priv(dev);
 	struct sparx5 *sparx5 = port->sparx5;
 	const struct sockaddr *addr = p;
+	u16 vid = sparx5_port_pvid(port);
 
 	if (!is_valid_ether_addr(addr->sa_data))
 		return -EADDRNOTAVAIL;
 
 	/* Remove current */
-	sparx5_mact_forget(sparx5, dev->dev_addr,  port->pvid);
+	sparx5_mact_forget(sparx5, dev->dev_addr, vid);
 
 	/* Add new */
 	sparx5_mact_learn(sparx5, sparx5_get_pgid(sparx5, PGID_CPU),
-			  addr->sa_data, port->pvid);
+			  addr->sa_data, vid);
 
 	/* Record the address */
 	eth_hw_addr_set(dev, addr->sa_data);
