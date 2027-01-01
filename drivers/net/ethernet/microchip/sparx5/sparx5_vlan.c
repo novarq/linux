@@ -205,9 +205,18 @@ void sparx5_update_fwd(struct sparx5 *sparx5)
 
 void sparx5_vlan_port_apply(struct sparx5 *sparx5,
 			    struct sparx5_port *port)
-
 {
+	u32 mask = BIT(port->portno % 32);
 	u32 val;
+
+	/* Check ingress VLAN membership only on VLAN-aware ports. */
+	val = port->vlan_aware ? mask : 0;
+	if (port->portno < 32)
+		spx5_rmw(val, mask, sparx5, ANA_L3_VLAN_FILTER_CTRL);
+	else if (port->portno < 64)
+		spx5_rmw(val, mask, sparx5, ANA_L3_VLAN_FILTER_CTRL1);
+	else
+		spx5_rmw(val, mask, sparx5, ANA_L3_VLAN_FILTER_CTRL2);
 
 	/* Configure PVID, vlan aware */
 	val = ANA_CL_VLAN_CTRL_VLAN_AWARE_ENA_SET(port->vlan_aware) |
