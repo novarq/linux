@@ -192,19 +192,25 @@ void sparx5_update_fwd(struct sparx5 *sparx5)
 		}
 	}
 
-	/* Learning enabled only for bridged ports */
-	bitmap_and(workmask, sparx5->bridge_fwd_mask,
+	sparx5_update_learning(sparx5);
+	sparx5_rr_port_fwd_update(sparx5);
+}
+
+void sparx5_update_learning(struct sparx5 *sparx5)
+{
+	DECLARE_BITMAP(workmask, SPX5_PORTS);
+	u32 mask[3];
+
+	/* Both the STP state and BR_LEARNING must allow learning. */
+	bitmap_and(workmask, sparx5->bridge_stp_lrn_mask,
 		   sparx5->bridge_lrn_mask, SPX5_PORTS);
 	bitmap_to_arr32(mask, workmask, SPX5_PORTS);
 
-	/* Apply learning mask */
 	spx5_wr(mask[0], sparx5, ANA_L2_AUTO_LRN_CFG);
 	if (is_sparx5(sparx5)) {
 		spx5_wr(mask[1], sparx5, ANA_L2_AUTO_LRN_CFG1);
 		spx5_wr(mask[2], sparx5, ANA_L2_AUTO_LRN_CFG2);
 	}
-
-	sparx5_rr_port_fwd_update(sparx5);
 }
 
 void sparx5_vlan_port_apply(struct sparx5 *sparx5,

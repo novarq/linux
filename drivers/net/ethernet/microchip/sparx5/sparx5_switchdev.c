@@ -10,6 +10,8 @@
 #include "sparx5_main_regs.h"
 #include "sparx5_main.h"
 
+#define SPX5_BR_PORT_FLAGS (BR_LEARNING | BR_FLOOD | BR_MCAST_FLOOD | BR_BCAST_FLOOD)
+
 static struct workqueue_struct *sparx5_owq;
 
 struct sparx5_switchdev_event_work {
@@ -23,7 +25,7 @@ struct sparx5_switchdev_event_work {
 static int sparx5_port_attr_pre_bridge_flags(struct sparx5_port *port,
 					     struct switchdev_brport_flags flags)
 {
-	if (flags.mask & ~(BR_FLOOD | BR_MCAST_FLOOD | BR_BCAST_FLOOD))
+	if (flags.mask & ~SPX5_BR_PORT_FLAGS)
 		return -EINVAL;
 
 	return 0;
@@ -44,6 +46,12 @@ static void sparx5_port_attr_bridge_flags(struct sparx5_port *port,
 					  struct switchdev_brport_flags flags)
 {
 	struct sparx5 *sparx5 = port->sparx5;
+
+	if (flags.mask & BR_LEARNING) {
+		assign_bit(port->portno, sparx5->bridge_lrn_mask,
+			   flags.val & BR_LEARNING);
+		sparx5_update_learning(sparx5);
+	}
 
 	if (flags.mask & BR_MCAST_FLOOD) {
 		sparx5_pgid_update_mask(port,
@@ -73,22 +81,11 @@ static void sparx5_attr_stp_state_set(struct sparx5_port *port,
 		return;
 	}
 
-	switch (state) {
-	case BR_STATE_FORWARDING:
-		set_bit(port->portno, sparx5->bridge_fwd_mask);
-		fallthrough;
-	case BR_STATE_LEARNING:
-		set_bit(port->portno, sparx5->bridge_lrn_mask);
-		break;
+	assign_bit(port->portno, sparx5->bridge_fwd_mask,
+		   state == BR_STATE_FORWARDING);
+	assign_bit(port->portno, sparx5->bridge_stp_lrn_mask,
+		   state == BR_STATE_LEARNING || state == BR_STATE_FORWARDING);
 
-	default:
-		/* All other states treated as blocking */
-		clear_bit(port->portno, sparx5->bridge_fwd_mask);
-		clear_bit(port->portno, sparx5->bridge_lrn_mask);
-		break;
-	}
-
-	/* apply the bridge_fwd_mask to all the ports */
 	sparx5_update_fwd(sparx5);
 }
 
@@ -277,8 +274,8 @@ static int sparx5_port_bridge_join(struct sparx5_port *port,
 	 */
 	__dev_mc_unsync(ndev, sparx5_mc_unsync);
 
-	/* Enable uc/mc/bc flooding */
-	flags.mask = BR_FLOOD | BR_MCAST_FLOOD | BR_BCAST_FLOOD;
+	/* Enable learning and flooding on newly bridged ports. */
+	flags.mask = SPX5_BR_PORT_FLAGS;
 	flags.val = flags.mask;
 	sparx5_port_attr_bridge_flags(port, flags);
 
@@ -325,8 +322,8 @@ static void sparx5_port_bridge_leave(struct sparx5_port *port,
 	/* Port enters in host more therefore restore mc list */
 	__dev_mc_sync(port->ndev, sparx5_mc_sync, sparx5_mc_unsync);
 
-	/* Disable uc/mc/bc flooding */
-	flags.mask = BR_FLOOD | BR_MCAST_FLOOD | BR_BCAST_FLOOD;
+	/* Disable learning and flooding on standalone ports. */
+	flags.mask = SPX5_BR_PORT_FLAGS;
 	flags.val = 0;
 	sparx5_port_attr_bridge_flags(port, flags);
 }
