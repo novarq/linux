@@ -167,13 +167,24 @@ static int sparx5_set_rx_mode(struct net_device *dev,
 			      struct netdev_hw_addr_list *mc)
 {
 	struct sparx5_port *port = netdev_priv(dev);
-	struct sparx5 *sparx5 = port->sparx5;
+	bool bridged = test_bit(port->portno, port->sparx5->bridge_mask);
+	bool promisc = !bridged && (dev->flags & IFF_PROMISC);
+	int err;
 
-	if (!test_bit(port->portno, sparx5->bridge_mask))
-		return __hw_addr_sync_dev(mc, dev, sparx5_mc_sync,
-					  sparx5_mc_unsync);
+	/* The bridge sets IFF_PROMISC on its ports. Don't copy transit
+	 * traffic to the CPU when forwarding is offloaded.
+	 */
+	if (port->promisc != promisc) {
+		err = sparx5_vcap_set_promisc(port, promisc);
+		if (err)
+			return err;
+		port->promisc = promisc;
+	}
 
-	return 0;
+	if (bridged)
+		return 0;
+
+	return __hw_addr_sync_dev(mc, dev, sparx5_mc_sync, sparx5_mc_unsync);
 }
 
 static int sparx5_port_get_phys_port_name(struct net_device *dev,

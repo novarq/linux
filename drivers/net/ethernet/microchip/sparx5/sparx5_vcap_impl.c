@@ -170,13 +170,13 @@ static void sparx5_vcap_type_err(struct sparx5 *sparx5,
 }
 
 /* Await the super VCAP completion of the current operation */
-static void sparx5_vcap_wait_super_update(struct sparx5 *sparx5)
+static int sparx5_vcap_wait_super_update(struct sparx5 *sparx5)
 {
 	u32 value;
 
-	read_poll_timeout(spx5_rd, value,
-			  !VCAP_SUPER_CTRL_UPDATE_SHOT_GET(value), 500, 10000,
-			  false, sparx5, VCAP_SUPER_CTRL);
+	return read_poll_timeout(spx5_rd, value,
+				 !VCAP_SUPER_CTRL_UPDATE_SHOT_GET(value),
+				 500, 10000, false, sparx5, VCAP_SUPER_CTRL);
 }
 
 /* Await the ES0 VCAP completion of the current operation */
@@ -1353,9 +1353,9 @@ static void sparx5_vcap_range_init(struct net_device *ndev,
 	_sparx5_vcap_range_init(sparx5, admin, addr, count);
 }
 
-static void sparx5_vcap_super_update(struct sparx5 *sparx5,
-				     enum vcap_command cmd,
-				     enum vcap_selection sel, u32 addr)
+static int sparx5_vcap_super_update(struct sparx5 *sparx5,
+				    enum vcap_command cmd,
+				    enum vcap_selection sel, u32 addr)
 {
 	bool clear = (cmd == VCAP_CMD_INITIALIZE);
 
@@ -1369,7 +1369,43 @@ static void sparx5_vcap_super_update(struct sparx5 *sparx5,
 		VCAP_SUPER_CTRL_CLEAR_CACHE_SET(clear) |
 		VCAP_SUPER_CTRL_UPDATE_SHOT_SET(true),
 		sparx5, VCAP_SUPER_CTRL);
-	sparx5_vcap_wait_super_update(sparx5);
+	return sparx5_vcap_wait_super_update(sparx5);
+}
+
+int sparx5_vcap_set_promisc(struct sparx5_port *port, bool enable)
+{
+	struct sparx5 *sparx5 = port->sparx5;
+	const struct sparx5_consts *consts = sparx5->data->consts;
+	const struct vcap_info *is2 = &consts->vcaps[VCAP_TYPE_IS2];
+	const struct vcap_field *fields;
+	const struct vcap_typegroup *tg;
+	u32 addr, copy, sw;
+	int err;
+
+	/* The per-port defaults for IS2 lookup 0 follow the regular
+	 * Super VCAP rows and one row per port for each IS0 lookup.
+	 */
+	addr = spx5_rd(sparx5, VCAP_SUPER_CORE_CNT) *
+	       spx5_rd(sparx5, VCAP_SUPER_ENTRY_CNT);
+	addr += SPARX5_IS0_LOOKUPS * consts->n_ports_all + port->portno;
+	addr *= is2->sw_count;
+
+	/* CPU_COPY_ENA follows the type group in the first action word. */
+	fields = is2->actionfield_set_map[VCAP_AFS_BASE_TYPE];
+	sw = is2->actionfield_set[VCAP_AFS_BASE_TYPE].sw_per_item;
+	tg = is2->actionfield_set_typegroups[sw];
+	copy = BIT(tg->width + fields[VCAP_AF_CPU_COPY_ENA].offset);
+
+	guard(mutex)(&sparx5->vcap_ctrl->lock);
+	err = sparx5_vcap_super_update(sparx5, VCAP_CMD_READ, VCAP_SEL_ACTION,
+				       addr);
+	if (err)
+		return err;
+
+	spx5_rmw(tg->value | (enable ? copy : 0), GENMASK(tg->width - 1, 0) | copy,
+		 sparx5, VCAP_SUPER_VCAP_ACTION_DAT(0));
+	return sparx5_vcap_super_update(sparx5, VCAP_CMD_WRITE, VCAP_SEL_ACTION,
+					addr);
 }
 
 static void sparx5_vcap_es0_update(struct sparx5 *sparx5,

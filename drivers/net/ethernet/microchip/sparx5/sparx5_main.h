@@ -267,6 +267,7 @@ struct sparx5_port {
 	enum sparx5_vlan_port_type vlan_type;
 	u32 custom_etype;
 	bool vlan_aware;
+	bool promisc;
 	struct sparx5_port_tc tc;
 	struct hrtimer inj_timer;
 	/* ptp */
@@ -673,6 +674,7 @@ void sparx5_get_hwtimestamp(struct sparx5 *sparx5,
 			    u32 nsec);
 
 /* sparx5_vcap_impl.c */
+int sparx5_vcap_set_promisc(struct sparx5_port *port, bool enable);
 int sparx5_vcap_init(struct sparx5 *sparx5);
 void sparx5_vcap_deinit(struct sparx5 *sparx5);
 

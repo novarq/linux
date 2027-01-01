@@ -348,6 +348,9 @@ static int sparx5_port_changeupper(struct net_device *dev,
 			sparx5_port_bridge_leave(port, info->upper_dev);
 
 		sparx5_vlan_port_apply(port->sparx5, port);
+
+		/* Bridge membership can change without IFF_PROMISC changing. */
+		dev_set_rx_mode(dev);
 	}
 
 	return err;
