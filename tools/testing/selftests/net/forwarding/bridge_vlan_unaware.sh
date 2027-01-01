@@ -101,14 +101,20 @@ flooding()
 
 pvid_change()
 {
-	# Test that the changing of the VLAN-aware PVID does not affect
-	# VLAN-unaware forwarding
-	bridge vlan add vid 3 dev $swp1 pvid untagged
+	# Change only the ingress PVID. Some switches can only untag one
+	# VLAN on egress, and VLAN 1 is already untagged.
+	RET=0
+	bridge vlan add vid 3 dev "$swp1" pvid
+	check_err $? "Failed to add VLAN 3 as PVID"
+	log_test "Change bridge port $swp1 PVID" || return
 
 	ping_ipv4 " with bridge port $swp1 PVID changed"
 	ping_ipv6 " with bridge port $swp1 PVID changed"
 
-	bridge vlan del vid 3 dev $swp1
+	RET=0
+	bridge vlan del vid 3 dev "$swp1"
+	check_err $? "Failed to delete VLAN 3"
+	log_test "Delete bridge port $swp1 PVID" || return
 
 	ping_ipv4 " with bridge port $swp1 PVID deleted"
 	ping_ipv6 " with bridge port $swp1 PVID deleted"
